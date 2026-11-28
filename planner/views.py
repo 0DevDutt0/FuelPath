@@ -2,8 +2,10 @@ from urllib.parse import urlencode
 
 from django.urls import reverse
 from rest_framework.decorators import api_view, throttle_classes
+from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.renderers import BrowsableAPIRenderer, JSONRenderer
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
 from rest_framework.views import APIView
 
 from .presenters import build_payload
@@ -24,6 +26,17 @@ class GeoJSONRenderer(JSONRenderer):
         return super().render(data, accepted_media_type, renderer_context)
 
 
+class FormatParameterWins(DefaultContentNegotiation):
+    """An explicit ``?format=...`` beats the ``Accept`` header, so a JSON-only client can still ask for GeoJSON."""
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        wanted = request.query_params.get(api_settings.URL_FORMAT_OVERRIDE)
+        for renderer in renderers if wanted else ():
+            if renderer.format == wanted:
+                return renderer, renderer.media_type
+        return super().select_renderer(request, renderers, format_suffix)
+
+
 class RouteView(APIView):
     """Plan the cheapest fuel stops for a drive between two places in the USA.
 
@@ -31,6 +44,7 @@ class RouteView(APIView):
     """
 
     renderer_classes = [JSONRenderer, GeoJSONRenderer, BrowsableAPIRenderer]
+    content_negotiation_class = FormatParameterWins
 
     def get(self, request):
         return self._plan(request, request.query_params)

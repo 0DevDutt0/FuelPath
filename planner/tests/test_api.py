@@ -150,6 +150,22 @@ class PlanningTests(ApiTestCase):
         self.assertEqual(response.json()["type"], "FeatureCollection")
         self.assertEqual(len(response.json()["features"]), 5)
 
+    def test_format_geojson_wins_over_an_accept_header_that_only_allows_json(self):
+        response = self.client.get(
+            "/api/route/",
+            {"start": self.start, "finish": self.finish_after(1000), "format": "geojson"},
+            headers={"Accept": "application/json"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/geo+json")
+
+    def test_an_unknown_format_is_still_rejected(self):
+        response = self.client.get(
+            "/api/route/", {"start": self.start, "finish": self.finish_after(1000), "format": "xml"}
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_post_with_json_body_works_like_get(self):
         body = json.dumps({"start": self.start, "finish": self.finish_after(1000)})
         response = self.client.post("/api/route/", data=body, content_type="application/json")
