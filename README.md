@@ -1,5 +1,7 @@
 # FuelPath
 
+![FuelPath banner: a US map with a route from Los Angeles to New York and fuel stops, an example trip result, feature highlights and tech stack labels.](Demo/Thumbnail.png)
+
 **Intelligent Route Planning & Cost-Optimized Fuel Stops**
 
 Plan a drive between two places in the USA and get the **cheapest fuel stops along the route**, the **total fuel cost**,
@@ -15,6 +17,34 @@ and a **map**. The truck has a 500-mile range and does 10 mpg; prices come from 
 GET /api/route/?start=New York, NY&finish=Los Angeles, CA
 -> 2,810 mi, 50 h 19 m, 6 fuel stops, $870.85 of fuel, route + stops as GeoJSON
 ```
+
+## Demo
+
+The map page at each step of a trip. The screenshots were taken with Playwright at 1440 × 900.
+
+**1. Start.** The empty planner, before a trip is entered.
+
+![Start: the empty trip planner beside the map](Demo/01-start.png)
+
+**2. Planning.** The button reads "Planning route…" while the request runs.
+
+![Planning: the Plan route button shows Planning route with a loading skeleton below](Demo/02-planning.png)
+
+**3. Result.** The trip summary, route and fuel stops for New York to Los Angeles.
+
+![Result: trip summary and the route on the map](Demo/03-result.png)
+
+**4. Stop selected.** Selecting a stop moves the map to it and opens its popup.
+
+![Stop selected: the map centered on stop 3 with its popup open](Demo/04-stop-selected.png)
+
+**5. Same trip again.** The route comes from the cache, so the call counts show zero routing calls.
+
+![Cached: the facts line shows zero routing calls and the cached route](Demo/05-cached.png)
+
+**6. Error.** Seattle to San Diego has no fuel station on part of the route within one tank's range, so the page says so instead of making up a plan.
+
+![Error: a card explaining that no fuel station covers part of the route](Demo/06-error.png)
 
 ## Quick start
 
