@@ -52,6 +52,7 @@
     svg { display: block; flex: none; }
     .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .keep-together { white-space: nowrap; }
     :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
     .skip-link { position: absolute; left: var(--space-md); top: -48px; z-index: 1000; padding: 10px 14px; background: var(--fg); color: #fff; border-radius: var(--radius); transition: top var(--ease); }
     .skip-link:focus { top: var(--space-sm); }
@@ -400,7 +401,9 @@
       box.appendChild(node("p", "", stop.station.city + ", " + stop.station.state + " · mile " + whole.format(stop.mile_marker)));
       box.appendChild(node("p", "", stop.gallons_purchased.toFixed(2) + " gal at $" + stop.price_per_gallon.toFixed(3) + "/gal"));
       box.appendChild(node("p", "cost", money.format(stop.cost_usd)));
-      box.appendChild(node("p", "", stop.distance_from_route_miles.toFixed(1) + " mi from the route (city-level location)"));
+      var offRoute = node("p", "", stop.distance_from_route_miles.toFixed(1) + " mi from the route ");
+      offRoute.appendChild(node("span", "keep-together", "(city-level location)")); // never breaks after "city-"
+      box.appendChild(offRoute);
       return box;
     }
 
@@ -531,11 +534,15 @@
       var route = L.polyline(line, { color: "#2563EB", weight: 5, opacity: 1, lineJoin: "round" }).addTo(layer);
       L.marker([data.start.lat, data.start.lng], { icon: pin("A", "end"), keyboard: false, title: "Start: " + data.start.label }).addTo(layer);
       L.marker([data.finish.lat, data.finish.lng], { icon: pin("B", "end"), keyboard: false, title: "Finish: " + data.finish.label }).addTo(layer);
+      // The zoom control (top right) and the legend (bottom) are drawn above popups, so a popup that reaches them would
+      // hide its own close button or its last line. Autopan keeps 60px clear on the right and 72px at the bottom, and
+      // the popup narrows on a small map so that margin always fits.
+      var popupMaxWidth = Math.min(260, map.getContainer().clientWidth - 120);
       data.fuel_stops.forEach(function (stop) {
         var marker = L.marker([stop.location.lat, stop.location.lng], {
           icon: pin(stop.stop, "stop"), keyboard: false, title: "Stop " + stop.stop + ": " + stop.station.name, zIndexOffset: 500
         }).addTo(layer);
-        marker.bindPopup(popupFor(stop), { maxWidth: 260 });
+        marker.bindPopup(popupFor(stop), { maxWidth: popupMaxWidth, autoPanPaddingBottomRight: [60, 72] });
         marker.on("click", function () { highlight(stop.stop - 1); });
         stopMarkers.push(marker);
       });
@@ -558,7 +565,9 @@
       var marker = stopMarkers[index];
       if (!marker) return;
       highlight(index);
-      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 9), { animate: !reduceMotion });
+      // Jump, then open. If the popup opens while the map is still sliding, Leaflet's autopan cancels the slide, and
+      // moving from one stop to another left the pin half off the map with its popup jammed against an edge.
+      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 9), { animate: false });
       marker.openPopup();
       document.querySelector(".map-wrap").scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
     }

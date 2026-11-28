@@ -55,6 +55,10 @@
 - **Notices:** empty state, error (`role="alert"`, receives focus, always offers a way forward), skeleton while loading.
 - **Map legend:** decorative (`aria-hidden`); the stop list is the accessible equivalent of the map. It is shown
   only while a route is drawn (hidden in the empty and error states, when there is nothing to explain).
+- **Popups:** selecting a stop jumps the map to it (no pan animation) and then opens the popup. Opening a popup
+  while the map is still sliding makes Leaflet's autopan cancel the slide, which left the pin half off the map when
+  moving from one stop to another. The zoom control and the legend are drawn above popups, so autopan keeps 60px
+  clear on the right and 72px at the bottom, and the popup narrows on small maps so that margin always fits.
 - **Text wrapping:** use `text-wrap-style: balance | pretty`, not the `text-wrap` shorthand. The shorthand also
   resets `text-wrap-mode` to `wrap`, which defeats the `white-space: nowrap` Leaflet applies while it sizes a
   popup (stop popups came out 64px wide). Keep numbers next to their labels with a non-breaking space.
