@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FuelPath · cheapest fuel stops for a US drive</title>
+  <meta name="description" content="Plan a drive between two places in the USA and see the cheapest fuel stops along the route, with the total fuel cost.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563EB'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='3' x2='15' y1='22' y2='22'/%3E%3Cline x1='4' x2='14' y1='9' y2='9'/%3E%3Cpath d='M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18'/%3E%3Cpath d='M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;600&family=Fira+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  {% verbatim %}
+  <style>
+    /* Tokens come from design-system/fuelpath/MASTER.md (+ pages/route-planner.md for the deviations). */
+    :root {
+      --primary: #2563EB;
+      --primary-strong: #1D4ED8;
+      --on-primary: #FFFFFF;
+      --accent: #EA580C;
+      --accent-strong: #C2410C; /* orange text/markers: 5.2:1 on white */
+      --bg: #EFF6FF;
+      --fg: #1E40AF;
+      --card: #FFFFFF;
+      --muted: #E9EFF8;
+      --muted-fg: #475569;
+      --border: #BFDBFE;
+      --control-border: #64748B; /* 4.8:1: UI boundaries need 3:1 */
+      --danger: #B91C1C;
+      --danger-bg: #FEF2F2;
+      --danger-border: #FCA5A5;
+      --ring: #2563EB; /* solid: a focus indicator needs 3:1 against the surface it sits on */
+      --space-xs: 4px; --space-sm: 8px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px;
+      --radius: 8px; --radius-lg: 12px;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, .05);
+      --shadow-md: 0 4px 6px rgba(0, 0, 0, .1);
+      --font-sans: "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "Fira Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --ease: 200ms ease;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; font: 400 16px/1.5 var(--font-sans); color: var(--fg); background: var(--bg); }
+    h1, h2, h3, p, ol { margin: 0; }
+    p, li { text-wrap: pretty; }
+    h1, h2, h3, .notice p, .cost-card .detail, .meta, .stop-meta, .trip-title { text-wrap: balance; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    svg { display: block; flex: none; }
+    .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+    .skip-link { position: absolute; left: var(--space-md); top: -48px; z-index: 1000; padding: 10px 14px; background: var(--fg); color: #fff; border-radius: var(--radius); transition: top var(--ease); }
+    .skip-link:focus { top: var(--space-sm); }
+
+    /* ---------- page layout: form / summary / map / stops ---------- */
+    .app { display: grid; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-areas: "form" "summary" "map" "stops"; }
+    .area-form { grid-area: form; padding: var(--space-md) var(--space-md) 0; }
+    .area-summary { grid-area: summary; padding: var(--space-md) var(--space-md) 0; }
+    .area-stops { grid-area: stops; padding: var(--space-md) var(--space-md) var(--space-xl); }
+    .map-wrap { grid-area: map; position: relative; height: clamp(300px, 56svh, 560px); margin-top: var(--space-md); background: var(--muted); }
+    @media (min-width: 960px) {
+      .app { grid-template-columns: minmax(380px, 480px) minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "form map" "summary map" "stops map"; }
+      .skip-link { left: 50%; transform: translateX(-50%); }
+      .area-form { padding: var(--space-lg) var(--space-lg) 0; }
+      .area-summary { padding: var(--space-md) var(--space-lg) 0; }
+      .area-stops { padding: var(--space-md) var(--space-lg) var(--space-xl); }
+      .map-wrap { position: sticky; top: 0; height: 100dvh; margin: 0; align-self: start; }
+    }
+    #map { position: absolute; inset: 0; background: var(--muted); }
+
+    /* ---------- brand ---------- */
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: var(--space-md); }
+    .brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--primary); color: var(--on-primary); }
+    .brand h1 { font: 600 22px/1.2 var(--font-mono); letter-spacing: -.01em; }
+    .brand p { font-size: 14px; color: var(--muted-fg); }
+
+    /* ---------- form ---------- */
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+    .form-card { padding: var(--space-md); }
+    .fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px; column-gap: var(--space-sm); row-gap: 12px; align-items: center; }
+    .field { grid-column: 1; }
+    .field label { display: block; margin-bottom: 4px; font-size: 14px; font-weight: 600; }
+    .input-wrap { position: relative; }
+    .badge { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--fg); color: #fff; font: 600 12px/1 var(--font-mono); pointer-events: none; }
+    .input { width: 100%; height: 48px; padding: 0 14px 0 42px; background: #fff; border: 1px solid var(--control-border); border-radius: var(--radius); font-size: 16px; color: #0F172A; transition: border-color var(--ease), box-shadow var(--ease); }
+    .input::placeholder { color: #64748B; opacity: 1; }
+    .input:hover { border-color: var(--fg); }
+    .input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+    .input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+    .field-error { margin-top: 4px; font-size: 14px; color: var(--danger); }
+    .swap { grid-column: 2; grid-row: 1 / span 2; display: grid; place-items: center; width: 44px; height: 44px; margin-top: 22px; padding: 0; background: #fff; border: 1px solid var(--control-border); border-radius: 50%; color: var(--fg); transition: background-color var(--ease), border-color var(--ease); }
+    .swap:hover { background: var(--muted); border-color: var(--fg); }
+    .hint { margin-top: 12px; font-size: 14px; color: var(--muted-fg); }
+    .btn-primary { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; margin-top: var(--space-md); padding: 0 24px; background: var(--primary); color: var(--on-primary); border: 0; border-radius: var(--radius); font-weight: 600; transition: background-color var(--ease), box-shadow var(--ease); }
+    .btn-primary:hover { background: var(--primary-strong); box-shadow: var(--shadow-md); }
+    .btn-primary[disabled] { cursor: progress; background: var(--primary-strong); }
+    .spinner { display: none; width: 18px; height: 18px; border: 3px solid rgba(255, 255, 255, .45); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+    .is-loading .spinner { display: block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-sm); margin-top: 12px; }
+    .examples > span { flex-basis: 100%; font-size: 14px; color: var(--muted-fg); }
+    .chip { min-height: 36px; padding: 0 12px; background: #fff; color: var(--fg); border: 1px solid var(--control-border); border-radius: 999px; font-size: 14px; font-weight: 500; transition: background-color var(--ease), border-color var(--ease); }
+    .chip:hover { background: var(--muted); border-color: var(--fg); }
+    /* touch targets: 44px on phones and tablets (and any coarse pointer), including the Leaflet zoom buttons */
+    @media (max-width: 959px), (pointer: coarse) {
+      .chip { min-height: 44px; padding: 0 16px; }
+      .leaflet-container .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+    }
+
+    /* ---------- states ---------- */
+    .notice { display: flex; gap: 12px; padding: var(--space-md); }
+    .notice .icon { margin-top: 2px; }
+    .notice h2 { font-size: 16px; font-weight: 600; }
+    .notice p { margin-top: 4px; font-size: 15px; }
+    .notice .actions { margin-top: 12px; }
+    .notice-empty { color: var(--fg); }
+    .notice-empty p { color: var(--muted-fg); }
+    .notice-error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+    .notice-error p { color: #7F1D1D; }
+    .notice-error:focus { outline: 3px solid var(--ring); outline-offset: 2px; }
+    .btn-secondary { min-height: 44px; padding: 0 16px; background: transparent; color: var(--danger); border: 2px solid var(--danger); border-radius: var(--radius); font-weight: 600; transition: background-color var(--ease); }
+    .btn-secondary:hover { background: #FEE2E2; }
+    [hidden] { display: none !important; }
+
+    /* ---------- summary ---------- */
+    .trip-title { margin-bottom: 8px; font-size: 14px; color: var(--muted-fg); }
+    .trip-title strong { color: var(--fg); font-weight: 600; }
+    .cost-card { padding: var(--space-md); border-left: 6px solid var(--accent); }
+    .cost-card .label { font-size: 14px; font-weight: 600; color: var(--muted-fg); }
+    .cost-card .value { display: block; margin-top: 2px; font: 600 40px/1.1 var(--font-mono); color: var(--accent-strong); letter-spacing: -.02em; }
+    .cost-card .detail { margin-top: 8px; font-size: 14px; color: var(--muted-fg); }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); margin-top: var(--space-sm); }
+    .stat { padding: 12px; }
+    .stat .label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted-fg); }
+    .stat .label .icon { width: 16px; height: 16px; }
+    .stat .value { display: block; margin-top: 4px; font: 600 18px/1.2 var(--font-mono); }
+    .meta { margin-top: var(--space-sm); font-size: 13px; color: var(--muted-fg); }
+    .skeleton { height: 22px; margin-top: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--muted) 25%, #F5F8FD 50%, var(--muted) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+    .skeleton.tall { height: 64px; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+
+    /* ---------- stops ---------- */
+    .section-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--space-sm); font-size: 16px; font-weight: 600; }
+    .section-title span { font-size: 14px; font-weight: 400; color: var(--muted-fg); }
+    .stops { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
+    .stop { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: start; width: 100%; min-height: 64px; padding: 12px; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); transition: background-color var(--ease), border-color var(--ease), box-shadow var(--ease); }
+    .stop:hover { background: #F8FBFF; border-color: var(--primary); box-shadow: var(--shadow-md); }
+    .stop[aria-current="true"] { border-color: var(--accent-strong); box-shadow: 0 0 0 2px var(--accent-strong); }
+    .stop-number { grid-row: 1 / span 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-strong); color: #fff; font: 600 14px/1 var(--font-mono); }
+    .stop-name { grid-column: 2; font-weight: 600; overflow-wrap: anywhere; }
+    .stop-cost { grid-column: 3; font: 600 16px/1.4 var(--font-mono); color: var(--accent-strong); white-space: nowrap; }
+    .stop-meta { grid-column: 2 / span 2; font-size: 14px; color: var(--muted-fg); }
+    .stop-meta b { font-weight: 500; color: var(--fg); }
+    .no-stops { padding: var(--space-md); font-size: 15px; color: var(--muted-fg); }
+    details.how { margin-top: var(--space-md); padding: 2px var(--space-md); }
+    details.how summary { padding: 10px 0; cursor: pointer; font-weight: 600; }
+    details.how ul { margin: 12px 0 0; padding-left: 20px; font-size: 14px; color: var(--muted-fg); }
+    details.how li + li { margin-top: 6px; }
+    .links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: var(--space-sm); font-size: 14px; }
+    .links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--primary); text-underline-offset: 3px; }
+
+    /* ---------- map ---------- */
+    .legend { position: absolute; left: 12px; bottom: 28px; z-index: 500; display: flex; flex-wrap: wrap; gap: 4px 14px; max-width: calc(100% - 24px); padding: 8px 12px; background: rgba(255, 255, 255, .94); border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; color: var(--fg); pointer-events: none; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+    .legend .l-route { width: 18px; height: 5px; border-radius: 3px; background: var(--primary); }
+    .legend .l-stop { background: var(--accent-strong); }
+    .legend .l-end { background: var(--fg); }
+    .pin { display: grid; place-items: center; width: 30px; height: 30px; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 600 13px/1 var(--font-mono); box-shadow: 0 1px 4px rgba(15, 23, 42, .5); }
+    .pin-stop { background: var(--accent-strong); }
+    .pin-end { background: var(--fg); }
+    .pin { transition: transform var(--ease), box-shadow var(--ease); }
+    .pin.is-active { transform: scale(1.2); box-shadow: 0 0 0 5px rgba(194, 65, 12, .45), 0 1px 4px rgba(15, 23, 42, .5); }
+    .leaflet-container { font-family: var(--font-sans); }
+    .popup h3 { margin-bottom: 4px; font-size: 15px; font-weight: 600; color: var(--fg); }
+    .popup p { margin: 0; font-size: 14px; color: var(--muted-fg); }
+    .popup .cost { font: 600 15px/1.5 var(--font-mono); color: var(--accent-strong); }
+
+    @media (max-width: 420px) {
+      .cost-card .value { font-size: 34px; }
+      .stat .value { font-size: 16px; }
+      .stat { padding: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+      .skeleton { animation: none; }
+    }
+  </style>
+  {% endverbatim %}
+</head>
+<body data-api-url="{% url 'planner:route' %}">
+  <a class="skip-link" href="#results-heading">Skip to results</a>
+
+  <main class="app">
+    <div class="area-form">
+      <header class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><line x1="3" x2="15" y1="22" y2="22"/><line x1="4" x2="14" y1="9" y2="9"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/></svg>
+        </div>
+        <div>
+          <h1>FuelPath</h1>
+          <p>Cheapest fuel stops for a US drive</p>
+        </div>
+      </header>
+
+      <form id="trip-form" class="card form-card" aria-label="Trip planner" novalidate>
+        <div class="fields">
+          <div class="field">
+            <label for="start">Start</label>
+            <div class="input-wrap">
+              <span class="badge" aria-hidden="true">A</span>
+              <input class="input" id="start" name="start" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"
+                     placeholder="New York, NY" aria-describedby="location-hint start-error" required>
+            </div>
+            <p class="field-error" id="start-error" hidden></p>
+          </div>
+          <button class="swap" id="swap" type="button" aria-label="Swap start and finish">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>
+          </button>
+          <div class="field">
+            <label for="finish">Finish</label>
+            <div class="input-wrap">
+              <span class="badge" aria-hidden="true">B</span>
+              <input class="input" id="finish" name="finish" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"
+                     placeholder="Los Angeles, CA" aria-describedby="location-hint finish-error" required>
+            </div>
+            <p class="field-error" id="finish-error" hidden></p>
+          </div>
+        </div>
+        <p class="hint" id="location-hint">Use “City, ST”, a street address, or latitude,longitude.</p>
+        <button class="btn-primary" id="submit" type="submit">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="submit-label">Plan route</span>
+        </button>
+      </form>
+
+      <div class="examples" role="group" aria-labelledby="examples-label">
+        <span id="examples-label">Try an example</span>
+        <button class="chip" type="button" data-start="New York, NY" data-finish="Los Angeles, CA" title="New York, NY to Los Angeles, CA">New York → LA</button>
+        <button class="chip" type="button" data-start="Chicago, IL" data-finish="Dallas, TX">Chicago → Dallas</button>
+        <button class="chip" type="button" data-start="Miami, FL" data-finish="Seattle, WA">Miami → Seattle</button>
+      </div>
+      <p class="sr-only" id="status" role="status" aria-live="polite"></p>
+    </div>
+
+    <section class="area-summary" aria-labelledby="results-heading">
+      <h2 class="sr-only" id="results-heading" tabindex="-1">Trip summary</h2>
+
+      <div class="card notice notice-empty" id="empty">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+        <div>
+          <h2>Where to?</h2>
+          <p>Pick two places in the USA. FuelPath finds the cheapest fuel stops for a truck with a 500-mile range and 10 mpg, and adds up what the fuel costs.</p>
+        </div>
+      </div>
+
+      <div class="card notice notice-error" id="error" role="alert" tabindex="-1" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+        <div>
+          <h2 id="error-title">We couldn’t plan that trip</h2>
+          <p id="error-message"></p>
+          <p id="error-hint"></p>
+          <div class="actions"><button class="btn-secondary" id="retry" type="button">Try again</button></div>
+        </div>
+      </div>
+
+      <div id="loading" hidden aria-hidden="true">
+        <div class="skeleton tall"></div>
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+      </div>
+
+      <div id="summary" hidden>
+        <p class="trip-title" id="trip-title"></p>
+        <div class="card cost-card">
+          <span class="label">Total fuel cost</span>
+          <strong class="value" id="total-cost">$0.00</strong>
+          <p class="detail" id="cost-detail"></p>
+        </div>
+        <div class="stats">
+          <div class="card stat">
+            <span class="label"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>Distance</span>
+            <strong class="value" id="stat-distance">–</strong>
+          </div>
+          <div class="card stat">
+            <span class="label"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>Drive time</span>
+            <strong class="value" id="stat-time">–</strong>
+          </div>
+          <div class="card stat">
+            <span class="label"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="3" x2="15" y1="22" y2="22"/><line x1="4" x2="14" y1="9" y2="9"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/></svg>Fuel stops</span>
+            <strong class="value" id="stat-stops">–</strong>
+          </div>
+        </div>
+        <p class="meta" id="meta"></p>
+      </div>
+    </section>
+
+    <div class="map-wrap">
+      <div id="map" role="region" aria-label="Map of the route and its fuel stops"></div>
+      <div class="legend" aria-hidden="true">
+        <span><i class="l-route"></i>Route</span>
+        <span><i class="l-end"></i>Start / finish</span>
+        <span><i class="l-stop"></i>Fuel stop</span>
+      </div>
+    </div>
+
+    <section class="area-stops" id="stops-section" aria-labelledby="stops-heading" hidden>
+      <h2 class="section-title" id="stops-heading">Fuel stops <span id="stops-count"></span></h2>
+      <ol class="stops" id="stops"></ol>
+      <p class="card no-stops" id="no-stops" hidden>No fuel stop is needed: this trip is within the 500-mile range of a full tank.</p>
+      <details class="card how" id="how">
+        <summary>How this was calculated</summary>
+        <ul id="assumptions"></ul>
+      </details>
+      <p class="links">
+        <a id="link-json" href="#" target="_blank" rel="noopener">Raw JSON</a>
+        <a id="link-geojson" href="#" target="_blank" rel="noopener">GeoJSON map data</a>
+      </p>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  {% verbatim %}
+  <script>
+  (function () {
+    "use strict";
+
+    var API_URL = document.body.dataset.apiUrl;
+    var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+    var whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+    var $ = function (id) { return document.getElementById(id); };
+    var el = {
+      form: $("trip-form"), start: $("start"), finish: $("finish"), swap: $("swap"), submit: $("submit"), label: $("submit-label"),
+      startError: $("start-error"), finishError: $("finish-error"), status: $("status"),
+      empty: $("empty"), error: $("error"), errorTitle: $("error-title"), errorMessage: $("error-message"), errorHint: $("error-hint"), retry: $("retry"),
+      loading: $("loading"), summary: $("summary"), tripTitle: $("trip-title"), totalCost: $("total-cost"), costDetail: $("cost-detail"),
+      distance: $("stat-distance"), time: $("stat-time"), stopsStat: $("stat-stops"), meta: $("meta"),
+      stopsSection: $("stops-section"), stopsCount: $("stops-count"), stops: $("stops"), noStops: $("no-stops"), assumptions: $("assumptions"),
+      linkJson: $("link-json"), linkGeojson: $("link-geojson")
+    };
+
+    var HINTS = {
+      location_not_found: "Check the spelling, or write it as “City, ST” (for example “Omaha, NE”) or as latitude,longitude.",
+      outside_united_states: "Both places have to be in the United States.",
+      same_location: "Choose two different places.",
+      no_route: "Try places that are connected by road.",
+      fuel_gap_too_large: "The supplied price file has no truck stops along part of this route (California and parts of the Pacific Northwest are thin). Try a route through the central or eastern states.",
+      routing_unavailable: "The free routing service did not answer. Wait a moment and try again.",
+      geocoding_unavailable: "The address lookup did not answer. Try “City, ST” or latitude,longitude instead.",
+      rate_limited: "That is a lot of requests in a short time. Wait a few seconds and try again.",
+      invalid_request: "Enter both a start and a finish."
+    };
+
+    /* ---------------- map ---------------- */
+    var map = L.map("map", { zoomControl: false, minZoom: 3 }).setView([39.5, -98.35], 4);
+    L.control.zoom({ position: "topright" }).addTo(map);
+    // USGS National Map: a public US-government basemap that needs no key. (The public OpenStreetMap and CARTO
+    // raster tiles blocked or watermarked our requests, so a US-only app is better served by this one.)
+    L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+      maxNativeZoom: 16,
+      maxZoom: 18,
+      attribution: "Map data: <a href=\"https://www.usgs.gov/programs/national-geospatial-program/national-map\">USGS The National Map</a>"
+    }).addTo(map);
+    var layer = L.layerGroup().addTo(map);
+    var stopMarkers = [];
+    var activeStop = null;
+
+    function pin(text, kind) {
+      return L.divIcon({
+        className: "",
+        html: "<div class=\"pin pin-" + kind + "\">" + text + "</div>",
+        iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -16]
+      });
+    }
+    function node(tag, className, text) {
+      var n = document.createElement(tag);
+      if (className) n.className = className;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    }
+    function popupFor(stop) {
+      var box = node("div", "popup");
+      box.appendChild(node("h3", "", "Stop " + stop.stop + ": " + stop.station.name));
+      box.appendChild(node("p", "", stop.station.city + ", " + stop.station.state + " · mile " + whole.format(stop.mile_marker)));
+      box.appendChild(node("p", "", stop.gallons_purchased.toFixed(2) + " gal at $" + stop.price_per_gallon.toFixed(3) + "/gal"));
+      box.appendChild(node("p", "cost", money.format(stop.cost_usd)));
+      box.appendChild(node("p", "", stop.distance_from_route_miles.toFixed(1) + " mi from the route (city-level location)"));
+      return box;
+    }
+
+    /* ---------------- helpers ---------------- */
+    function formatDuration(hours) {
+      var minutes = Math.round(hours * 60);
+      return Math.floor(minutes / 60) + " h " + (minutes % 60) + " m";
+    }
+    function setLoading(on) {
+      el.form.classList.toggle("is-loading", on);
+      el.submit.disabled = on;
+      el.submit.setAttribute("aria-busy", on ? "true" : "false");
+      el.label.textContent = on ? "Planning route…" : "Plan route";
+      el.loading.hidden = !on;
+      if (on) {
+        el.empty.hidden = true; el.error.hidden = true; el.summary.hidden = true; el.stopsSection.hidden = true;
+        el.status.textContent = "Planning route…";
+      }
+    }
+    function clearFieldError(input, message) {
+      input.removeAttribute("aria-invalid");
+      message.hidden = true;
+    }
+    function fieldError(input, message, text) {
+      input.setAttribute("aria-invalid", "true");
+      message.textContent = text;
+      message.hidden = false;
+    }
+    function apiUrl(start, finish, extra) {
+      var params = new URLSearchParams({ start: start, finish: finish });
+      if (extra) Object.keys(extra).forEach(function (k) { params.set(k, extra[k]); });
+      return API_URL + "?" + params.toString();
+    }
+
+    /* ---------------- rendering ---------------- */
+    function clearMap() {
+      layer.clearLayers(); map.closePopup();
+      stopMarkers = []; activeStop = null;
+      map.setView([39.5, -98.35], 4, { animate: false });
+    }
+
+    function showError(code, message) {
+      clearMap();
+      el.loading.hidden = true; el.summary.hidden = true; el.stopsSection.hidden = true; el.empty.hidden = true;
+      el.errorMessage.textContent = message;
+      el.errorHint.textContent = HINTS[code] || "Please try again.";
+      el.error.hidden = false;
+      el.status.textContent = "Could not plan the trip. " + message;
+      el.error.focus();
+    }
+
+    function render(data, start, finish) {
+      el.loading.hidden = true; el.error.hidden = true; el.empty.hidden = true;
+      var stops = data.fuel_stops;
+
+      el.tripTitle.textContent = "";
+      el.tripTitle.appendChild(node("strong", "", data.start.label));
+      el.tripTitle.appendChild(document.createTextNode(" → "));
+      el.tripTitle.appendChild(node("strong", "", data.finish.label));
+      el.totalCost.textContent = money.format(data.total_fuel_cost_usd);
+      var f = data.fuel;
+      el.costDetail.textContent = whole.format(f.trip_gallons) + " gal at an average $" + f.average_price_per_gallon.toFixed(3) +
+        "/gal. Starting tank " + money.format(f.starting_tank.cost_usd) + " + " + whole.format(f.purchased_at_stops.gallons) +
+        " gal bought at stops " + money.format(f.purchased_at_stops.cost_usd) + ".";
+      el.distance.textContent = whole.format(data.route.distance_miles) + " mi";
+      el.time.textContent = formatDuration(data.route.duration_hours);
+      el.stopsStat.textContent = String(stops.length);
+      var calls = data.meta.external_api_calls;
+      el.meta.textContent = "Routing API calls: " + calls.routing_api + " · geocoding calls: " + calls.geocoding_api +
+        (calls.served_from_cache.length ? " · cached: " + calls.served_from_cache.join(", ") : "") +
+        " · planned in " + whole.format(data.meta.timings_ms.total) + " ms";
+      el.summary.hidden = false;
+
+      el.stops.textContent = "";
+      el.stopsCount.textContent = stops.length ? stops.length + (stops.length === 1 ? " stop" : " stops") : "";
+      el.noStops.hidden = stops.length > 0;
+      stops.forEach(function (stop, index) {
+        var item = node("li");
+        var button = node("button", "stop");
+        button.type = "button";
+        button.appendChild(node("span", "stop-number", String(stop.stop)));
+        button.appendChild(node("span", "stop-name", stop.station.name));
+        button.appendChild(node("span", "stop-cost", money.format(stop.cost_usd)));
+        var meta = node("span", "stop-meta");
+        meta.appendChild(document.createTextNode(stop.station.city + ", " + stop.station.state + " · mile " + whole.format(stop.mile_marker) + " · "));
+        meta.appendChild(node("b", "", stop.gallons_purchased.toFixed(2) + " gal"));
+        meta.appendChild(document.createTextNode(" at "));
+        meta.appendChild(node("b", "", "$" + stop.price_per_gallon.toFixed(3) + "/gal"));
+        button.appendChild(meta);
+        button.appendChild(node("span", "sr-only", ". Show on map"));
+        button.addEventListener("click", function () { focusStop(index); });
+        item.appendChild(button);
+        el.stops.appendChild(item);
+      });
+      el.assumptions.textContent = "";
+      data.assumptions.forEach(function (text) { el.assumptions.appendChild(node("li", "", text)); });
+      el.linkJson.href = apiUrl(start, finish);
+      el.linkGeojson.href = apiUrl(start, finish, { format: "geojson" });
+      el.stopsSection.hidden = false;
+
+      drawMap(data);
+      el.status.textContent = "Route planned: " + whole.format(data.route.distance_miles) + " miles, " +
+        stops.length + (stops.length === 1 ? " fuel stop, " : " fuel stops, ") + money.format(data.total_fuel_cost_usd) + " in fuel.";
+    }
+
+    function drawMap(data) {
+      layer.clearLayers();
+      stopMarkers = []; activeStop = null;
+      var line = data.map.features[0].geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+      L.polyline(line, { color: "#FFFFFF", weight: 9, opacity: .9, lineJoin: "round" }).addTo(layer);
+      var route = L.polyline(line, { color: "#2563EB", weight: 5, opacity: 1, lineJoin: "round" }).addTo(layer);
+      L.marker([data.start.lat, data.start.lng], { icon: pin("A", "end"), keyboard: false, title: "Start: " + data.start.label }).addTo(layer);
+      L.marker([data.finish.lat, data.finish.lng], { icon: pin("B", "end"), keyboard: false, title: "Finish: " + data.finish.label }).addTo(layer);
+      data.fuel_stops.forEach(function (stop) {
+        var marker = L.marker([stop.location.lat, stop.location.lng], {
+          icon: pin(stop.stop, "stop"), keyboard: false, title: "Stop " + stop.stop + ": " + stop.station.name, zIndexOffset: 500
+        }).addTo(layer);
+        marker.bindPopup(popupFor(stop), { maxWidth: 260 });
+        marker.on("click", function () { highlight(stop.stop - 1); });
+        stopMarkers.push(marker);
+      });
+      map.invalidateSize();
+      map.fitBounds(route.getBounds(), { padding: [40, 40], animate: !reduceMotion });
+    }
+
+    function highlight(index) {
+      var buttons = el.stops.querySelectorAll(".stop");
+      buttons.forEach(function (b, i) {
+        if (i === index) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+      });
+      document.querySelectorAll(".pin-stop").forEach(function (p) { p.classList.remove("is-active"); });
+      var icon = stopMarkers[index] && stopMarkers[index].getElement();
+      if (icon) icon.querySelector(".pin").classList.add("is-active");
+      activeStop = index;
+    }
+    function focusStop(index) {
+      var marker = stopMarkers[index];
+      if (!marker) return;
+      highlight(index);
+      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 9), { animate: !reduceMotion });
+      marker.openPopup();
+      document.querySelector(".map-wrap").scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+    }
+
+    /* ---------------- requests ---------------- */
+    var inflight = null;
+    function plan(start, finish) {
+      if (inflight) inflight.abort();
+      var controller = new AbortController();
+      inflight = controller;
+      setLoading(true);
+      history.replaceState(null, "", "?" + new URLSearchParams({ start: start, finish: finish }).toString());
+
+      fetch(apiUrl(start, finish), { headers: { Accept: "application/json" }, signal: controller.signal })
+        .then(function (response) {
+          return response.json().then(function (body) { return { ok: response.ok, body: body }; });
+        })
+        .then(function (result) {
+          if (controller !== inflight) return;
+          setLoading(false);
+          if (result.ok) render(result.body, start, finish);
+          else showError((result.body.error || {}).code, (result.body.error || {}).message || "Something went wrong.");
+        })
+        .catch(function (error) {
+          if (error.name === "AbortError") return;
+          setLoading(false);
+          showError("routing_unavailable", "The server could not be reached.");
+        });
+    }
+
+    function submit() {
+      var start = el.start.value.trim(), finish = el.finish.value.trim();
+      clearFieldError(el.start, el.startError); clearFieldError(el.finish, el.finishError);
+      var first = null;
+      if (!start) { fieldError(el.start, el.startError, "Enter a start location."); first = first || el.start; }
+      if (!finish) { fieldError(el.finish, el.finishError, "Enter a finish location."); first = first || el.finish; }
+      if (first) { first.focus(); return; }
+      plan(start, finish);
+    }
+
+    el.form.addEventListener("submit", function (event) { event.preventDefault(); submit(); });
+    el.retry.addEventListener("click", submit);
+    el.swap.addEventListener("click", function () {
+      var start = el.start.value;
+      el.start.value = el.finish.value; el.finish.value = start;
+      el.status.textContent = "Start and finish swapped.";
+    });
+    [el.start, el.finish].forEach(function (input) {
+      input.addEventListener("input", function () {
+        clearFieldError(input, input === el.start ? el.startError : el.finishError);
+      });
+    });
+    document.querySelectorAll(".chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        el.start.value = chip.dataset.start; el.finish.value = chip.dataset.finish;
+        submit();
+      });
+    });
+
+    var params = new URLSearchParams(window.location.search);
+    if (params.get("start") && params.get("finish")) {
+      el.start.value = params.get("start"); el.finish.value = params.get("finish");
+      plan(el.start.value.trim(), el.finish.value.trim());
+    }
+  })();
+  </script>
+  {% endverbatim %}
+</body>
+</html>

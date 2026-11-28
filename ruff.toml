@@ -1,0 +1,15 @@
+line-length = 120
+target-version = "py312"
+# "Backend" is the local virtual environment folder.
+extend-exclude = ["Backend", "data"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "DJ", "RUF"]
+# RUF012: Django/DRF configure classes with class-level lists (renderer_classes, operations, ...) by design.
+ignore = ["RUF012"]
+
+[lint.per-file-ignores]
+"*/migrations/*" = ["E501"]
+
+[format]
+quote-style = "double"

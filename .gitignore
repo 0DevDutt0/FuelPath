@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+# local virtual environment folder used while developing this project
+/Backend/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+/staticfiles/
+.env
+
+# Tooling
+.ruff_cache/
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Browser-test artifacts (Playwright MCP)
+.playwright-mcp/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# The assessment CSV also lives in data/; this is the untouched original next to manage.py
+/fuel-prices-for-be-assessment.csv
