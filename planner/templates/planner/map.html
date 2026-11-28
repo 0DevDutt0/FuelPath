@@ -480,10 +480,15 @@
         button.appendChild(node("span", "stop-number", String(stop.stop)));
         button.appendChild(node("span", "stop-name", stop.station.name));
         button.appendChild(node("span", "stop-cost", money.format(stop.cost_usd)));
-        // each fragment is unbreakable, so a narrow screen wraps between them, never inside one
+        // each fragment is unbreakable, so a narrow screen wraps between them, never inside one;
+        // the hidden commas give screen readers the pause the visible gap gives everyone else
         var meta = node("span", "stop-meta");
-        meta.appendChild(node("span", "", stop.station.city + ", " + stop.station.state));
-        meta.appendChild(node("span", "", "mile " + whole.format(stop.mile_marker)));
+        var place = node("span", "", stop.station.city + ", " + stop.station.state);
+        place.appendChild(node("span", "sr-only", ","));
+        var mile = node("span", "", "mile " + whole.format(stop.mile_marker));
+        mile.appendChild(node("span", "sr-only", ","));
+        meta.appendChild(place);
+        meta.appendChild(mile);
         var fuel = node("span");
         fuel.appendChild(node("b", "", stop.gallons_purchased.toFixed(2) + " gal"));
         fuel.appendChild(document.createTextNode(" at "));
