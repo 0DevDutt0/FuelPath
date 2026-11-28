@@ -187,6 +187,7 @@
       .cost-card .value { font-size: 34px; }
       .stat .value { font-size: 16px; }
       .stat { padding: 10px; }
+      .stat .label .icon { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -410,7 +411,7 @@
     /* ---------------- helpers ---------------- */
     function formatDuration(hours) {
       var minutes = Math.round(hours * 60);
-      return Math.floor(minutes / 60) + " h " + (minutes % 60) + " m";
+      return Math.floor(minutes / 60) + "\u00a0h " + (minutes % 60) + "\u00a0m";
     }
     function setLoading(on) {
       el.form.classList.toggle("is-loading", on);
