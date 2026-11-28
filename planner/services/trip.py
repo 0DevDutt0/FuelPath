@@ -93,10 +93,10 @@ def _plan_with_widening(
         except UnreachableDestination as gap:
             if number == len(tiers):
                 raise FuelGapTooLarge(
-                    f"No fuel station within {tier:g} miles of the route between mile {gap.gap_start_miles:.0f} and "
-                    f"mile {gap.gap_end_miles:.0f}: that stretch is "
-                    f"{gap.gap_end_miles - gap.gap_start_miles:.0f} miles long but the vehicle's range is "
-                    f"{range_miles:.0f} miles.",
+                    f"No fuel station within {tier:g} miles of the route between mile {gap.gap_start_miles:,.0f} and "
+                    f"mile {gap.gap_end_miles:,.0f}: that stretch is "
+                    f"{gap.gap_end_miles - gap.gap_start_miles:,.0f} miles long but the vehicle's range is "
+                    f"{range_miles:,.0f} miles.",
                     details={
                         "gap_start_mile": round(gap.gap_start_miles, 1),
                         "gap_end_mile": round(gap.gap_end_miles, 1),

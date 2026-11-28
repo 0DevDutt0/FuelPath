@@ -46,7 +46,7 @@
     /* text-wrap-style, not the text-wrap shorthand: the shorthand also resets text-wrap-mode to "wrap", which defeats
        the white-space: nowrap that Leaflet applies while it measures a popup (and left popups 64px wide). */
     p, li { text-wrap-style: pretty; }
-    h1, h2, h3, .cost-card .detail, .meta, .trip-title { text-wrap-style: balance; }
+    h1, h2, h3, .cost-card .detail, .trip-title { text-wrap-style: balance; }
     button, input { font: inherit; color: inherit; }
     button { cursor: pointer; }
     svg { display: block; flex: none; }
@@ -139,7 +139,7 @@
     .stat .label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted-fg); }
     .stat .label .icon { width: 16px; height: 16px; }
     .stat .value { display: block; margin-top: 4px; font: 600 18px/1.2 var(--font-mono); }
-    .meta { margin-top: var(--space-sm); font-size: 13px; color: var(--muted-fg); }
+    .meta { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: var(--space-sm); font-size: 13px; color: var(--muted-fg); }
     .skeleton { height: 22px; margin-top: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--muted) 25%, #F5F8FD 50%, var(--muted) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
     .skeleton.tall { height: 64px; }
     @keyframes shimmer { to { background-position: -200% 0; } }
@@ -155,7 +155,7 @@
     .stop-name { grid-column: 2; font-weight: 600; overflow-wrap: anywhere; }
     .stop-cost { grid-column: 3; font: 600 16px/1.4 var(--font-mono); color: var(--accent-strong); white-space: nowrap; }
     .stop-meta { grid-column: 2 / span 2; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 14px; color: var(--muted-fg); }
-    .stop-meta > span { white-space: nowrap; }
+    .meta > span, .stop-meta > span { white-space: nowrap; }
     .stop-meta b { font-weight: 500; color: var(--fg); }
     .no-stops { padding: var(--space-md); font-size: 15px; color: var(--muted-fg); }
     details.how { margin-top: var(--space-md); padding: 2px var(--space-md); }
@@ -360,7 +360,15 @@
     };
 
     /* ---------------- map ---------------- */
-    var map = L.map("map", { zoomControl: false, minZoom: 3 }).setView([39.5, -98.35], 4);
+    var map = L.map("map", { zoomControl: false, minZoom: 3 });
+    // The lower 48. fitBounds picks the zoom that suits the map's size, so a phone shows the whole country too
+    // (a fixed zoom 4 only showed the middle of it on a 375px screen).
+    var COUNTRY_BOUNDS = [[24.2, -125.5], [49.8, -66.0]];
+    function showCountry() {
+      map.invalidateSize(); // the container may have changed size since Leaflet last measured it (e.g. a scrollbar appeared)
+      map.fitBounds(COUNTRY_BOUNDS, { animate: false });
+    }
+    showCountry();
     L.control.zoom({ position: "topright" }).addTo(map);
     // USGS National Map: a public US-government basemap that needs no key. (The public OpenStreetMap and CARTO
     // raster tiles blocked or watermarked our requests, so a US-only app is better served by this one.)
@@ -432,7 +440,7 @@
       layer.clearLayers(); map.closePopup();
       el.legend.hidden = true; // nothing is drawn, so there is nothing to explain
       stopMarkers = []; activeStop = null;
-      map.setView([39.5, -98.35], 4, { animate: false });
+      showCountry();
     }
 
     function showError(code, message) {
@@ -462,12 +470,16 @@
       el.time.textContent = formatDuration(data.route.duration_hours);
       el.stopsStat.textContent = String(stops.length);
       var calls = data.meta.external_api_calls;
-      // a non-breaking space keeps each number on the same line as its label
-      var NBSP = String.fromCharCode(160);
-      var cached = calls.served_from_cache.length ? " · cached:" + NBSP + calls.served_from_cache.join("," + NBSP) : "";
-      el.meta.textContent = "Routing API calls:" + NBSP + calls.routing_api +
-        " · geocoding calls:" + NBSP + calls.geocoding_api + cached +
-        " · planned in" + NBSP + whole.format(data.meta.timings_ms.total) + NBSP + "ms";
+      // unbreakable facts: a narrow screen wraps between them, so no line starts with a stray separator
+      var facts = ["Routing API calls: " + calls.routing_api, "geocoding calls: " + calls.geocoding_api];
+      if (calls.served_from_cache.length) facts.push("cached: " + calls.served_from_cache.join(", "));
+      facts.push("planned in " + whole.format(data.meta.timings_ms.total) + " ms");
+      el.meta.textContent = "";
+      facts.forEach(function (text, i) {
+        var fact = node("span", "", text);
+        if (i < facts.length - 1) fact.appendChild(node("span", "sr-only", ",")); // the pause a screen reader would miss
+        el.meta.appendChild(fact);
+      });
       el.summary.hidden = false;
 
       el.stops.textContent = "";

@@ -300,6 +300,7 @@ class ErrorTests(ApiTestCase):
         self.assertAlmostEqual(error["details"]["gap_end_mile"], 1000.0, delta=0.1)  # the destination
         self.assertEqual(error["details"]["range_miles"], 500)
         self.assertIn("range", error["message"])
+        self.assertIn("and mile 1,000:", error["message"])  # thousands separators, like every other mile on the page
 
     def test_no_station_data_loaded(self):
         from planner.errors import StationDataMissing
