@@ -1,0 +1,449 @@
+{
+  "info": {
+    "name": "FuelPath API",
+    "description": "Cheapest fuel stops for a drive between two places in the USA (500-mile range, 10 mpg).\n\n1. Start the server: `python manage.py runserver` (the collection variable `baseUrl` points at it).\n2. Send **1. Plan route (GET)** and open the **Visualize** tab to see the route and stops on a map.\n3. `meta.external_api_calls` in every response shows how many routing/geocoding calls it cost.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Plan route (GET): New York to Los Angeles",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=New York, NY&finish=Los Angeles, CA",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "New York, NY"
+            },
+            {
+              "key": "finish",
+              "value": "Los Angeles, CA"
+            }
+          ]
+        },
+        "description": "Open the Visualize tab for the map. A new route costs one routing call; send it twice to see the cache (0 calls)."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200 OK\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"every leg is within the 500-mile range\", function () {",
+              "  const markers = [0].concat(body.fuel_stops.map(function (s) { return s.mile_marker; }), [body.route.distance_miles]);",
+              "  for (let i = 1; i < markers.length; i++) { pm.expect(markers[i] - markers[i - 1]).to.be.at.most(500.5); }",
+              "});",
+              "pm.test(\"stop costs add up to the money spent at stops\", function () {",
+              "  const sum = body.fuel_stops.reduce(function (total, s) { return total + s.cost_usd; }, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.purchased_at_stops.cost_usd, 0.011);",
+              "});",
+              "pm.test(\"total = starting tank + purchases at stops\", function () {",
+              "  pm.expect(body.total_fuel_cost_usd).to.be.closeTo(body.fuel.starting_tank.cost_usd + body.fuel.purchased_at_stops.cost_usd, 0.011);",
+              "});",
+              "pm.test(\"at most one routing API call\", function () { pm.expect(body.meta.external_api_calls.routing_api).to.be.at.most(1); });",
+              "const template = \"<link rel=\\\"stylesheet\\\" href=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\\\">\\n<style>\\n  body { margin: 0; font-family: system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif; color: #1E40AF; }\\n  #bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; padding: 10px 14px; background: #EFF6FF; border-bottom: 1px solid #BFDBFE; }\\n  #bar b { font: 600 24px ui-monospace, Menlo, Consolas, monospace; color: #C2410C; }\\n  #bar span { color: #475569; font-size: 14px; }\\n  #map { height: 520px; }\\n  .pin { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 600 12px ui-monospace, Menlo, Consolas, monospace; box-shadow: 0 1px 4px rgba(15, 23, 42, .5); }\\n</style>\\n<div id=\\\"bar\\\"></div>\\n<div id=\\\"map\\\"></div>\\n<script src=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\\\"></script>\\n<script>\\n  pm.getData(function (err, data) {\\n    function esc(text) {\\n      return String(text).replace(/&/g, \\\"&amp;\\\").replace(/</g, \\\"&lt;\\\").replace(/>/g, \\\"&gt;\\\");\\n    }\\n    var bar = document.getElementById(\\\"bar\\\");\\n    bar.innerHTML = \\\"<b>$\\\" + data.total.toFixed(2) + \\\"</b>\\\" +\\n      \\\"<span>total fuel cost</span><span>\\\" + Math.round(data.miles).toLocaleString() + \\\" mi</span>\\\" +\\n      \\\"<span>\\\" + data.stops.length + \\\" fuel stop\\\" + (data.stops.length === 1 ? \\\"\\\" : \\\"s\\\") + \\\"</span>\\\";\\n\\n    var map = L.map(\\\"map\\\");\\n    // USGS National Map: a public US-government basemap that needs no key and no Referer header\\n    L.tileLayer(\\\"https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}\\\", {\\n      maxNativeZoom: 16,\\n      maxZoom: 18,\\n      attribution: \\\"Map data: USGS The National Map\\\"\\n    }).addTo(map);\\n\\n    var line = data.map.features[0].geometry.coordinates.map(function (c) { return [c[1], c[0]]; });\\n    L.polyline(line, { color: \\\"#FFFFFF\\\", weight: 9, opacity: 0.9 }).addTo(map);\\n    var route = L.polyline(line, { color: \\\"#2563EB\\\", weight: 5 }).addTo(map);\\n    map.fitBounds(route.getBounds(), { padding: [30, 30] });\\n\\n    data.map.features.forEach(function (feature) {\\n      if (feature.geometry.type !== \\\"Point\\\") { return; }\\n      var p = feature.properties;\\n      var isStop = p.kind === \\\"fuel_stop\\\";\\n      var label = isStop ? String(p.stop) : (p.kind === \\\"start\\\" ? \\\"A\\\" : \\\"B\\\");\\n      var icon = L.divIcon({\\n        className: \\\"\\\",\\n        html: \\\"<div class='pin' style='background:\\\" + (isStop ? \\\"#C2410C\\\" : \\\"#1E40AF\\\") + \\\"'>\\\" + label + \\\"</div>\\\",\\n        iconSize: [28, 28],\\n        iconAnchor: [14, 14]\\n      });\\n      var marker = L.marker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], { icon: icon }).addTo(map);\\n      marker.bindPopup(isStop\\n        ? \\\"<b>Stop \\\" + p.stop + \\\": \\\" + esc(p.name) + \\\"</b><br>\\\" + esc(p.city) + \\\", \\\" + esc(p.state) +\\n          \\\"<br>\\\" + p.gallons_purchased.toFixed(1) + \\\" gal at $\\\" + p.price_per_gallon.toFixed(3) + \\\"/gal\\\" +\\n          \\\"<br><b>$\\\" + p.cost_usd.toFixed(2) + \\\"</b>\\\"\\n        : esc(p.label));\\n    });\\n  });\\n</script>\\n\";",
+              "pm.visualizer.set(template, {",
+              "  map: body.map,",
+              "  stops: body.fuel_stops,",
+              "  total: body.total_fuel_cost_usd,",
+              "  miles: body.route.distance_miles",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Plan route (POST JSON): Chicago to Dallas",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": []
+        },
+        "description": "The same endpoint accepts a JSON body.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Chicago, IL\",\n  \"finish\": \"Dallas, TX\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200 OK\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"every leg is within the 500-mile range\", function () {",
+              "  const markers = [0].concat(body.fuel_stops.map(function (s) { return s.mile_marker; }), [body.route.distance_miles]);",
+              "  for (let i = 1; i < markers.length; i++) { pm.expect(markers[i] - markers[i - 1]).to.be.at.most(500.5); }",
+              "});",
+              "pm.test(\"stop costs add up to the money spent at stops\", function () {",
+              "  const sum = body.fuel_stops.reduce(function (total, s) { return total + s.cost_usd; }, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.purchased_at_stops.cost_usd, 0.011);",
+              "});",
+              "pm.test(\"total = starting tank + purchases at stops\", function () {",
+              "  pm.expect(body.total_fuel_cost_usd).to.be.closeTo(body.fuel.starting_tank.cost_usd + body.fuel.purchased_at_stops.cost_usd, 0.011);",
+              "});",
+              "pm.test(\"at most one routing API call\", function () { pm.expect(body.meta.external_api_calls.routing_api).to.be.at.most(1); });",
+              "const template = \"<link rel=\\\"stylesheet\\\" href=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\\\">\\n<style>\\n  body { margin: 0; font-family: system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif; color: #1E40AF; }\\n  #bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; padding: 10px 14px; background: #EFF6FF; border-bottom: 1px solid #BFDBFE; }\\n  #bar b { font: 600 24px ui-monospace, Menlo, Consolas, monospace; color: #C2410C; }\\n  #bar span { color: #475569; font-size: 14px; }\\n  #map { height: 520px; }\\n  .pin { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 600 12px ui-monospace, Menlo, Consolas, monospace; box-shadow: 0 1px 4px rgba(15, 23, 42, .5); }\\n</style>\\n<div id=\\\"bar\\\"></div>\\n<div id=\\\"map\\\"></div>\\n<script src=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\\\"></script>\\n<script>\\n  pm.getData(function (err, data) {\\n    function esc(text) {\\n      return String(text).replace(/&/g, \\\"&amp;\\\").replace(/</g, \\\"&lt;\\\").replace(/>/g, \\\"&gt;\\\");\\n    }\\n    var bar = document.getElementById(\\\"bar\\\");\\n    bar.innerHTML = \\\"<b>$\\\" + data.total.toFixed(2) + \\\"</b>\\\" +\\n      \\\"<span>total fuel cost</span><span>\\\" + Math.round(data.miles).toLocaleString() + \\\" mi</span>\\\" +\\n      \\\"<span>\\\" + data.stops.length + \\\" fuel stop\\\" + (data.stops.length === 1 ? \\\"\\\" : \\\"s\\\") + \\\"</span>\\\";\\n\\n    var map = L.map(\\\"map\\\");\\n    // USGS National Map: a public US-government basemap that needs no key and no Referer header\\n    L.tileLayer(\\\"https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}\\\", {\\n      maxNativeZoom: 16,\\n      maxZoom: 18,\\n      attribution: \\\"Map data: USGS The National Map\\\"\\n    }).addTo(map);\\n\\n    var line = data.map.features[0].geometry.coordinates.map(function (c) { return [c[1], c[0]]; });\\n    L.polyline(line, { color: \\\"#FFFFFF\\\", weight: 9, opacity: 0.9 }).addTo(map);\\n    var route = L.polyline(line, { color: \\\"#2563EB\\\", weight: 5 }).addTo(map);\\n    map.fitBounds(route.getBounds(), { padding: [30, 30] });\\n\\n    data.map.features.forEach(function (feature) {\\n      if (feature.geometry.type !== \\\"Point\\\") { return; }\\n      var p = feature.properties;\\n      var isStop = p.kind === \\\"fuel_stop\\\";\\n      var label = isStop ? String(p.stop) : (p.kind === \\\"start\\\" ? \\\"A\\\" : \\\"B\\\");\\n      var icon = L.divIcon({\\n        className: \\\"\\\",\\n        html: \\\"<div class='pin' style='background:\\\" + (isStop ? \\\"#C2410C\\\" : \\\"#1E40AF\\\") + \\\"'>\\\" + label + \\\"</div>\\\",\\n        iconSize: [28, 28],\\n        iconAnchor: [14, 14]\\n      });\\n      var marker = L.marker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], { icon: icon }).addTo(map);\\n      marker.bindPopup(isStop\\n        ? \\\"<b>Stop \\\" + p.stop + \\\": \\\" + esc(p.name) + \\\"</b><br>\\\" + esc(p.city) + \\\", \\\" + esc(p.state) +\\n          \\\"<br>\\\" + p.gallons_purchased.toFixed(1) + \\\" gal at $\\\" + p.price_per_gallon.toFixed(3) + \\\"/gal\\\" +\\n          \\\"<br><b>$\\\" + p.cost_usd.toFixed(2) + \\\"</b>\\\"\\n        : esc(p.label));\\n    });\\n  });\\n</script>\\n\";",
+              "pm.visualizer.set(template, {",
+              "  map: body.map,",
+              "  stops: body.fuel_stops,",
+              "  total: body.total_fuel_cost_usd,",
+              "  miles: body.route.distance_miles",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Coordinates in, street address out",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=40.7128,-74.0060&finish=1600 Pennsylvania Ave NW, Washington, DC",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "40.7128,-74.0060"
+            },
+            {
+              "key": "finish",
+              "value": "1600 Pennsylvania Ave NW, Washington, DC"
+            }
+          ]
+        },
+        "description": "A latitude,longitude start needs no geocoding; the free-text finish costs one Nominatim lookup (cached afterwards)."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test(\"200 OK\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"every leg is within the 500-mile range\", function () {",
+              "  const markers = [0].concat(body.fuel_stops.map(function (s) { return s.mile_marker; }), [body.route.distance_miles]);",
+              "  for (let i = 1; i < markers.length; i++) { pm.expect(markers[i] - markers[i - 1]).to.be.at.most(500.5); }",
+              "});",
+              "pm.test(\"stop costs add up to the money spent at stops\", function () {",
+              "  const sum = body.fuel_stops.reduce(function (total, s) { return total + s.cost_usd; }, 0);",
+              "  pm.expect(sum).to.be.closeTo(body.fuel.purchased_at_stops.cost_usd, 0.011);",
+              "});",
+              "pm.test(\"total = starting tank + purchases at stops\", function () {",
+              "  pm.expect(body.total_fuel_cost_usd).to.be.closeTo(body.fuel.starting_tank.cost_usd + body.fuel.purchased_at_stops.cost_usd, 0.011);",
+              "});",
+              "pm.test(\"at most one routing API call\", function () { pm.expect(body.meta.external_api_calls.routing_api).to.be.at.most(1); });",
+              "const template = \"<link rel=\\\"stylesheet\\\" href=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\\\">\\n<style>\\n  body { margin: 0; font-family: system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif; color: #1E40AF; }\\n  #bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; padding: 10px 14px; background: #EFF6FF; border-bottom: 1px solid #BFDBFE; }\\n  #bar b { font: 600 24px ui-monospace, Menlo, Consolas, monospace; color: #C2410C; }\\n  #bar span { color: #475569; font-size: 14px; }\\n  #map { height: 520px; }\\n  .pin { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 600 12px ui-monospace, Menlo, Consolas, monospace; box-shadow: 0 1px 4px rgba(15, 23, 42, .5); }\\n</style>\\n<div id=\\\"bar\\\"></div>\\n<div id=\\\"map\\\"></div>\\n<script src=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\\\"></script>\\n<script>\\n  pm.getData(function (err, data) {\\n    function esc(text) {\\n      return String(text).replace(/&/g, \\\"&amp;\\\").replace(/</g, \\\"&lt;\\\").replace(/>/g, \\\"&gt;\\\");\\n    }\\n    var bar = document.getElementById(\\\"bar\\\");\\n    bar.innerHTML = \\\"<b>$\\\" + data.total.toFixed(2) + \\\"</b>\\\" +\\n      \\\"<span>total fuel cost</span><span>\\\" + Math.round(data.miles).toLocaleString() + \\\" mi</span>\\\" +\\n      \\\"<span>\\\" + data.stops.length + \\\" fuel stop\\\" + (data.stops.length === 1 ? \\\"\\\" : \\\"s\\\") + \\\"</span>\\\";\\n\\n    var map = L.map(\\\"map\\\");\\n    // USGS National Map: a public US-government basemap that needs no key and no Referer header\\n    L.tileLayer(\\\"https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}\\\", {\\n      maxNativeZoom: 16,\\n      maxZoom: 18,\\n      attribution: \\\"Map data: USGS The National Map\\\"\\n    }).addTo(map);\\n\\n    var line = data.map.features[0].geometry.coordinates.map(function (c) { return [c[1], c[0]]; });\\n    L.polyline(line, { color: \\\"#FFFFFF\\\", weight: 9, opacity: 0.9 }).addTo(map);\\n    var route = L.polyline(line, { color: \\\"#2563EB\\\", weight: 5 }).addTo(map);\\n    map.fitBounds(route.getBounds(), { padding: [30, 30] });\\n\\n    data.map.features.forEach(function (feature) {\\n      if (feature.geometry.type !== \\\"Point\\\") { return; }\\n      var p = feature.properties;\\n      var isStop = p.kind === \\\"fuel_stop\\\";\\n      var label = isStop ? String(p.stop) : (p.kind === \\\"start\\\" ? \\\"A\\\" : \\\"B\\\");\\n      var icon = L.divIcon({\\n        className: \\\"\\\",\\n        html: \\\"<div class='pin' style='background:\\\" + (isStop ? \\\"#C2410C\\\" : \\\"#1E40AF\\\") + \\\"'>\\\" + label + \\\"</div>\\\",\\n        iconSize: [28, 28],\\n        iconAnchor: [14, 14]\\n      });\\n      var marker = L.marker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], { icon: icon }).addTo(map);\\n      marker.bindPopup(isStop\\n        ? \\\"<b>Stop \\\" + p.stop + \\\": \\\" + esc(p.name) + \\\"</b><br>\\\" + esc(p.city) + \\\", \\\" + esc(p.state) +\\n          \\\"<br>\\\" + p.gallons_purchased.toFixed(1) + \\\" gal at $\\\" + p.price_per_gallon.toFixed(3) + \\\"/gal\\\" +\\n          \\\"<br><b>$\\\" + p.cost_usd.toFixed(2) + \\\"</b>\\\"\\n        : esc(p.label));\\n    });\\n  });\\n</script>\\n\";",
+              "pm.visualizer.set(template, {",
+              "  map: body.map,",
+              "  stops: body.fuel_stops,",
+              "  total: body.total_fuel_cost_usd,",
+              "  miles: body.route.distance_miles",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Short trip: no stop needed",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Los Angeles, CA&finish=Las Vegas, NV",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Los Angeles, CA"
+            },
+            {
+              "key": "finish",
+              "value": "Las Vegas, NV"
+            }
+          ]
+        },
+        "description": "Within the 500-mile range of a full tank, so fuel_stops is empty."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 OK\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"no fuel stop is needed\", function () { pm.expect(pm.response.json().fuel_stops).to.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Map as GeoJSON only",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Denver, CO&finish=Houston, TX&format=geojson",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Denver, CO"
+            },
+            {
+              "key": "finish",
+              "value": "Houston, TX"
+            },
+            {
+              "key": "format",
+              "value": "geojson"
+            }
+          ]
+        },
+        "description": "?format=geojson returns just the FeatureCollection (route line + start, finish and fuel stops): paste it into geojson.io."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 OK\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"GeoJSON content type\", function () { pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/geo+json\"); });",
+              "pm.test(\"is a FeatureCollection\", function () { pm.expect(pm.response.json().type).to.eql(\"FeatureCollection\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Error: no stations along part of the route",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Seattle, WA&finish=San Diego, CA",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Seattle, WA"
+            },
+            {
+              "key": "finish",
+              "value": "San Diego, CA"
+            }
+          ]
+        },
+        "description": "The supplied price file has only a handful of stations in California, so this route cannot be fuelled. The API says where the gap is."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"error code is fuel_gap_too_large\", function () { pm.expect(pm.response.json().error.code).to.eql(\"fuel_gap_too_large\"); });",
+              "pm.test(\"error has a readable message\", function () { pm.expect(pm.response.json().error.message).to.be.a(\"string\").and.not.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Error: missing parameter",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Dallas, TX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Dallas, TX"
+            }
+          ]
+        },
+        "description": "Validation errors use the same {error: {code, message, details}} shape."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"error code is invalid_request\", function () { pm.expect(pm.response.json().error.code).to.eql(\"invalid_request\"); });",
+              "pm.test(\"error has a readable message\", function () { pm.expect(pm.response.json().error.message).to.be.a(\"string\").and.not.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Error: place outside the USA",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=51.5,-0.12&finish=Dallas, TX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "51.5,-0.12"
+            },
+            {
+              "key": "finish",
+              "value": "Dallas, TX"
+            }
+          ]
+        },
+        "description": ""
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });",
+              "pm.test(\"error code is outside_united_states\", function () { pm.expect(pm.response.json().error.code).to.eql(\"outside_united_states\"); });",
+              "pm.test(\"error has a readable message\", function () { pm.expect(pm.response.json().error.message).to.be.a(\"string\").and.not.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/health/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "health",
+            ""
+          ],
+          "query": []
+        },
+        "description": "Liveness check; also proves the station data is loaded."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"ok\", function () { pm.expect(pm.response.json().status).to.eql(\"ok\"); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
