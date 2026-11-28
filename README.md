@@ -22,6 +22,8 @@ GET /api/route/?start=New York, NY&finish=Los Angeles, CA
 
 The map page at each step of a trip. The screenshots were taken with Playwright at 1440 × 900.
 
+**Video.** A 24-second walkthrough of the same flow, with the screens recreated in motion: [Watch the demo (MP4)](Demo/demo.mp4)
+
 **1. Start.** The empty planner, before a trip is entered.
 
 ![Start: the empty trip planner beside the map](Demo/01-start.png)
