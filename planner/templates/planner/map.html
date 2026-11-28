@@ -535,14 +535,14 @@
       L.marker([data.start.lat, data.start.lng], { icon: pin("A", "end"), keyboard: false, title: "Start: " + data.start.label }).addTo(layer);
       L.marker([data.finish.lat, data.finish.lng], { icon: pin("B", "end"), keyboard: false, title: "Finish: " + data.finish.label }).addTo(layer);
       // The zoom control (top right) and the legend (bottom) are drawn above popups, so a popup that reaches them would
-      // hide its own close button or its last line. Autopan keeps 60px clear on the right and 72px at the bottom, and
+      // hide its own close button or its last line. Autopan keeps 68px clear on the right and 72px at the bottom, and
       // the popup narrows on a small map so that margin always fits.
       var popupMaxWidth = Math.min(260, map.getContainer().clientWidth - 120);
       data.fuel_stops.forEach(function (stop) {
         var marker = L.marker([stop.location.lat, stop.location.lng], {
           icon: pin(stop.stop, "stop"), keyboard: false, title: "Stop " + stop.stop + ": " + stop.station.name, zIndexOffset: 500
         }).addTo(layer);
-        marker.bindPopup(popupFor(stop), { maxWidth: popupMaxWidth, autoPanPaddingBottomRight: [60, 72] });
+        marker.bindPopup(popupFor(stop), { maxWidth: popupMaxWidth, autoPanPaddingBottomRight: [68, 72] });
         marker.on("click", function () { highlight(stop.stop - 1); });
         stopMarkers.push(marker);
       });
