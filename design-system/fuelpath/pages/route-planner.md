@@ -47,12 +47,17 @@
 
 ## Page-Specific Components
 
-- **Stop row:** a real `<button>` (number badge, station, cost, "city, ST - mile - gallons at price");
-  selecting it pans the map to the stop, opens its popup and marks both with `aria-current`.
+- **Stop row:** a real `<button>` (number badge, station, cost, then three unbreakable fragments: "city, ST",
+  "mile N", "gallons at price"); on narrow screens the detail line wraps between fragments, never inside one.
+  Selecting it pans the map to the stop, opens its popup and marks both with `aria-current`.
 - **Pins:** 30px circles, `A`/`B` in `--color-foreground`, stops numbered in `#C2410C`.
 - **Example chips:** `<button type="button">` that fill the form and run it.
 - **Notices:** empty state, error (`role="alert"`, receives focus, always offers a way forward), skeleton while loading.
-- **Map legend:** decorative (`aria-hidden`); the stop list is the accessible equivalent of the map.
+- **Map legend:** decorative (`aria-hidden`); the stop list is the accessible equivalent of the map. It is shown
+  only while a route is drawn (hidden in the empty and error states, when there is nothing to explain).
+- **Text wrapping:** use `text-wrap-style: balance | pretty`, not the `text-wrap` shorthand. The shorthand also
+  resets `text-wrap-mode` to `wrap`, which defeats the `white-space: nowrap` Leaflet applies while it sizes a
+  popup (stop popups came out 64px wide). Keep numbers next to their labels with a non-breaking space.
 
 ---
 

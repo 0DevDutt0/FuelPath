@@ -43,8 +43,10 @@
     html { -webkit-text-size-adjust: 100%; }
     body { margin: 0; font: 400 16px/1.5 var(--font-sans); color: var(--fg); background: var(--bg); }
     h1, h2, h3, p, ol { margin: 0; }
-    p, li { text-wrap: pretty; }
-    h1, h2, h3, .notice p, .cost-card .detail, .meta, .stop-meta, .trip-title { text-wrap: balance; }
+    /* text-wrap-style, not the text-wrap shorthand: the shorthand also resets text-wrap-mode to "wrap", which defeats
+       the white-space: nowrap that Leaflet applies while it measures a popup (and left popups 64px wide). */
+    p, li { text-wrap-style: pretty; }
+    h1, h2, h3, .cost-card .detail, .meta, .trip-title { text-wrap-style: balance; }
     button, input { font: inherit; color: inherit; }
     button { cursor: pointer; }
     svg { display: block; flex: none; }
@@ -152,7 +154,8 @@
     .stop-number { grid-row: 1 / span 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-strong); color: #fff; font: 600 14px/1 var(--font-mono); }
     .stop-name { grid-column: 2; font-weight: 600; overflow-wrap: anywhere; }
     .stop-cost { grid-column: 3; font: 600 16px/1.4 var(--font-mono); color: var(--accent-strong); white-space: nowrap; }
-    .stop-meta { grid-column: 2 / span 2; font-size: 14px; color: var(--muted-fg); }
+    .stop-meta { grid-column: 2 / span 2; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 14px; color: var(--muted-fg); }
+    .stop-meta > span { white-space: nowrap; }
     .stop-meta b { font-weight: 500; color: var(--fg); }
     .no-stops { padding: var(--space-md); font-size: 15px; color: var(--muted-fg); }
     details.how { margin-top: var(--space-md); padding: 2px var(--space-md); }
@@ -230,7 +233,7 @@
             <p class="field-error" id="finish-error" hidden></p>
           </div>
         </div>
-        <p class="hint" id="location-hint">Use “City, ST”, a street address, or latitude,longitude.</p>
+        <p class="hint" id="location-hint">Use “City, ST”, a street address or lat,lng.</p>
         <button class="btn-primary" id="submit" type="submit">
           <span class="spinner" aria-hidden="true"></span>
           <span id="submit-label">Plan route</span>
@@ -253,7 +256,7 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
         <div>
           <h2>Where to?</h2>
-          <p>Pick two places in the USA. FuelPath finds the cheapest fuel stops for a truck with a 500-mile range and 10 mpg, and adds up what the fuel costs.</p>
+          <p>Pick two places in the USA. FuelPath finds the cheapest fuel stops for a truck with a 500-mile range and 10&nbsp;mpg, and adds up what the fuel costs.</p>
         </div>
       </div>
 
@@ -300,7 +303,7 @@
 
     <div class="map-wrap">
       <div id="map" role="region" aria-label="Map of the route and its fuel stops"></div>
-      <div class="legend" aria-hidden="true">
+      <div class="legend" id="legend" aria-hidden="true" hidden>
         <span><i class="l-route"></i>Route</span>
         <span><i class="l-end"></i>Start / finish</span>
         <span><i class="l-stop"></i>Fuel stop</span>
@@ -341,7 +344,7 @@
       loading: $("loading"), summary: $("summary"), tripTitle: $("trip-title"), totalCost: $("total-cost"), costDetail: $("cost-detail"),
       distance: $("stat-distance"), time: $("stat-time"), stopsStat: $("stat-stops"), meta: $("meta"),
       stopsSection: $("stops-section"), stopsCount: $("stops-count"), stops: $("stops"), noStops: $("no-stops"), assumptions: $("assumptions"),
-      linkJson: $("link-json"), linkGeojson: $("link-geojson")
+      linkJson: $("link-json"), linkGeojson: $("link-geojson"), legend: $("legend")
     };
 
     var HINTS = {
@@ -427,6 +430,7 @@
     /* ---------------- rendering ---------------- */
     function clearMap() {
       layer.clearLayers(); map.closePopup();
+      el.legend.hidden = true; // nothing is drawn, so there is nothing to explain
       stopMarkers = []; activeStop = null;
       map.setView([39.5, -98.35], 4, { animate: false });
     }
@@ -458,9 +462,12 @@
       el.time.textContent = formatDuration(data.route.duration_hours);
       el.stopsStat.textContent = String(stops.length);
       var calls = data.meta.external_api_calls;
-      el.meta.textContent = "Routing API calls: " + calls.routing_api + " · geocoding calls: " + calls.geocoding_api +
-        (calls.served_from_cache.length ? " · cached: " + calls.served_from_cache.join(", ") : "") +
-        " · planned in " + whole.format(data.meta.timings_ms.total) + " ms";
+      // a non-breaking space keeps each number on the same line as its label
+      var NBSP = String.fromCharCode(160);
+      var cached = calls.served_from_cache.length ? " · cached:" + NBSP + calls.served_from_cache.join("," + NBSP) : "";
+      el.meta.textContent = "Routing API calls:" + NBSP + calls.routing_api +
+        " · geocoding calls:" + NBSP + calls.geocoding_api + cached +
+        " · planned in" + NBSP + whole.format(data.meta.timings_ms.total) + NBSP + "ms";
       el.summary.hidden = false;
 
       el.stops.textContent = "";
@@ -473,11 +480,15 @@
         button.appendChild(node("span", "stop-number", String(stop.stop)));
         button.appendChild(node("span", "stop-name", stop.station.name));
         button.appendChild(node("span", "stop-cost", money.format(stop.cost_usd)));
+        // each fragment is unbreakable, so a narrow screen wraps between them, never inside one
         var meta = node("span", "stop-meta");
-        meta.appendChild(document.createTextNode(stop.station.city + ", " + stop.station.state + " · mile " + whole.format(stop.mile_marker) + " · "));
-        meta.appendChild(node("b", "", stop.gallons_purchased.toFixed(2) + " gal"));
-        meta.appendChild(document.createTextNode(" at "));
-        meta.appendChild(node("b", "", "$" + stop.price_per_gallon.toFixed(3) + "/gal"));
+        meta.appendChild(node("span", "", stop.station.city + ", " + stop.station.state));
+        meta.appendChild(node("span", "", "mile " + whole.format(stop.mile_marker)));
+        var fuel = node("span");
+        fuel.appendChild(node("b", "", stop.gallons_purchased.toFixed(2) + " gal"));
+        fuel.appendChild(document.createTextNode(" at "));
+        fuel.appendChild(node("b", "", "$" + stop.price_per_gallon.toFixed(3) + "/gal"));
+        meta.appendChild(fuel);
         button.appendChild(meta);
         button.appendChild(node("span", "sr-only", ". Show on map"));
         button.addEventListener("click", function () { focusStop(index); });
@@ -513,6 +524,7 @@
       });
       map.invalidateSize();
       map.fitBounds(route.getBounds(), { padding: [40, 40], animate: !reduceMotion });
+      el.legend.hidden = false;
     }
 
     function highlight(index) {
